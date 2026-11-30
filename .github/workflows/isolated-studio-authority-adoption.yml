@@ -20,6 +20,8 @@ jobs:
         run: node scripts/verify-isolated-application-owned-studio-service-composition.mjs
       - name: Application-owned session factory
         run: node scripts/verify-isolated-application-studio-session-factory.mjs
+      - name: Actual Studio route authority source and transport
+        run: node scripts/verify-studio-route-authority-adoption.mjs
       - name: Preserve exact historical provenance denial
         shell: bash
         run: |

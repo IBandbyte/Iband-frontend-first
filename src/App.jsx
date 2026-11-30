@@ -3,8 +3,9 @@ import Feed from "./Feed";
 import Artists from "./Artists";
 import ArtistDetail from "./ArtistDetail";
 import Submit from "./Submit";
-import CreatorWorkspace from "./components/studio/CreatorWorkspace";
-import generateMovieMentorLiveResponse from "./components/studio/mentor/MovieMentorLiveGatewayService.js";
+import StudioRouteAuthorityShell from "./components/studio/mentor/authority/StudioRouteAuthorityShell.jsx";
+import {createStudioBrowserSessionFactory} from "./components/studio/mentor/authority/StudioBrowserSessionFactory.mjs";
+const createSession = createStudioBrowserSessionFactory({baseUrl:import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_BACKEND_URL || ""});
 
 export default function App() {
   return (
@@ -15,7 +16,7 @@ export default function App() {
       <Route path="/submit" element={<Submit />} />
       <Route
         path="/studio"
-        element={<CreatorWorkspace onGenerate={generateMovieMentorLiveResponse} />}
+        element={<StudioRouteAuthorityShell createSession={createSession} />}
       />
     </Routes>
   );

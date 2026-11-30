@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createStudioBrowserSessionFactory} from '../src/components/studio/mentor/authority/StudioBrowserSessionFactory.mjs';
+const source=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+assert.match(source('src/App.jsx'),/StudioRouteAuthorityShell createSession=\{createSession\}/);
+assert.match(source('src/components/studio/CreatorWorkspace.jsx'),/Studio workspace migration held/);
+const calls=[];
+const storage={length:0,key(){return null},getItem(){return null}};
+const createSession=createStudioBrowserSessionFactory({baseUrl:'https://isolated.example',storage,fetchImpl:async(url,init)=>{
+ calls.push({url,init});
+ const path=new URL(url).pathname;
+ return {ok:true,json:async()=>path==='/studio/selection-vault'?{ok:true,vaultId:'vault'}:{ok:true,projectId:'vault',revision:1,activeProjectId:null}};
+}});
+const session=createSession({getAuthToken:async()=> 'owner-token'});
+assert.equal((await session.open()).ok,true);
+assert.equal(calls.length,2);
+assert.ok(calls.every(x=>x.init.headers.Authorization==='Bearer owner-token'&&x.init.redirect==='error'));
+assert.equal(calls[0].url,'https://isolated.example/studio/selection-vault');
+session.invalidate();assert.equal(session.getServices(),null);
+console.log('GREEN APPLICATION_ACTUAL_STUDIO_ROUTE_SESSION_FACTORY_AND_LEGACY_WORKSPACE_HELD');
