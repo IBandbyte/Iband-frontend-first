@@ -49,3 +49,13 @@ for(const bad of [{...discovery,ok:false},{...discovery,revision:-1},{...discove
 assert.match(cockpit,/studio\/owned-films/);
 assert.match(cockpit,/Open saved movie/);
 console.log('GREEN APPLICATION_STUDIO_SAVED_FILM_DISCOVERY_PROJECTION_DENIAL');
+
+const {normalizeFilmTitle}=await import('../src/components/studio/mentor/authority/StudioSavedFilmDiscovery.mjs');
+assert.equal(normalizeFilmTitle(' Midnight Door '),'Midnight Door');
+for(const invalid of ['', ' ', 'x'.repeat(121), 'a\n b', null])assert.throws(()=>normalizeFilmTitle(invalid));
+const namedDiscovery={...discovery,films:[{projectId:filmOne,title:'Midnight Door'},{projectId:filmTwo,title:'Last Horizon'}]};
+assert.deepEqual(verifySavedFilmDiscovery(namedDiscovery).films,namedDiscovery.films);
+for(const title of ['', ' x ', 'x'.repeat(121), null])assert.throws(()=>verifySavedFilmDiscovery({...discovery,films:[{projectId:filmOne,title}]}));
+assert.match(cockpit,/studio\/film-title/);
+assert.match(cockpit,/Save movie title/);
+console.log('GREEN APPLICATION_STUDIO_DURABLE_TITLE_PROJECTION_AND_INVALID_TITLE_DENIAL');
