@@ -41,6 +41,14 @@ export function createIsolatedApplicationRecoveryAdoption({readSelected,readProj
     }
    }
   }
+  const handoff=project.state.sessionHandoff;
+  if(handoff!==undefined){
+   const last=messages?.slice(-2);
+   if(!handoff||handoff.projectId!==projectId||handoff.revision!==project.revision||
+      !validId(handoff.operationId)||!last||last.length!==2||!validId(last[0].id)||
+      handoff.creatorTurnId!==last[0].id||handoff.value?.lastCreatorMessage!==last[0].text||
+      handoff.value?.lastMentorResponse!==last[1].text)return {ok:false,reason:'handoff-unverified'};
+  }
   // An authenticated re-read guards selection changes between the two reads.
   let second;
   try{second=await readSelected({token,projectId:selectionVaultId})}catch{return {ok:false,reason:'selection-recheck-unavailable'}}
@@ -48,7 +56,7 @@ export function createIsolatedApplicationRecoveryAdoption({readSelected,readProj
   if(second?.ok!==true||second.projectId!==selectionVaultId||second.activeProjectId!==projectId||
     second.revision!==selection.revision)return {ok:false,reason:'selection-changed'};
   current={selectionVaultId,projectId,selectionRevision:selection.revision,projectRevision:project.revision,
-    scenes:structuredClone(project.state.scenes),...(messages===undefined?{}:{conversationMessages:structuredClone(messages)}),readOnly:true,writable:false};
+    scenes:structuredClone(project.state.scenes),...(messages===undefined?{}:{conversationMessages:structuredClone(messages)}),...(handoff===undefined?{}:{sessionHandoff:structuredClone(handoff)}),readOnly:true,writable:false};
   onVerifiedReadOnly(snapshot());
   return {ok:true,mode:'read-only',snapshot:snapshot()};
  }

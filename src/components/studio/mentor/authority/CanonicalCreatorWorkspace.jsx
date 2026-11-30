@@ -4,6 +4,7 @@ import React,{useEffect,useRef,useState} from 'react';
 export default function CanonicalCreatorWorkspace({services}){
  const [view,setView]=useState(null),[target,setTarget]=useState(''),[draft,setDraft]=useState(''),[busy,setBusy]=useState(true),[notice,setNotice]=useState('Recovering server authority');
  const lifetime=useRef(0),running=useRef(false);
+ const [creatorSessionId]=useState(()=>globalThis.crypto.randomUUID());
  const uuid=()=>globalThis.crypto.randomUUID();
  const context=()=>services.recoveryServices();
  const show=result=>{if(result?.ok!==true)throw Error(result?.reason||'server-authority-denied');setView(result.view||null);if(result.view?.projectId)setTarget(result.view.projectId);setNotice('Server authority verified');};
@@ -53,12 +54,14 @@ export default function CanonicalCreatorWorkspace({services}){
  function send(event){event.preventDefault();if(!view?.writable||!draft.trim())return;const creatorMessage={id:uuid(),role:'creator',text:draft.trim()};void run(()=>services.submitNativeConversation({creatorMessage},{canonical:true}),{clear:true});}
  return <section aria-label="Canonical Movie Mentor workspace" style={{maxWidth:760,margin:'auto',padding:24}}>
   <h1>Movie Mentor Studio</h1>
+  <output aria-label="Creator browser session identity">{creatorSessionId}</output>
   <p role="status">{notice}</p>
   <button type="button" onClick={create} disabled={busy}>Create film</button>
   <label>Film identity <input value={target} onChange={e=>setTarget(e.target.value)} disabled={busy}/></label>
   <button type="button" onClick={recover} disabled={busy||!target.trim()}>Recover film</button>
   {view&&<div><h2>Selected film</h2><output aria-label="Selected film identity">{view.projectId}</output><p>{view.writable?'Server editable':'Read only'}</p>
    <div aria-label="Canonical conversation">{(view.conversationMessages||[]).map(m=><p key={m.id}><strong>{m.role}: </strong>{m.text}</p>)}</div>
+   {view.sessionHandoff&&<section aria-label="Verified session handoff"><h3>Continue your film</h3><p aria-label="Last creator message">{view.sessionHandoff.value.lastCreatorMessage}</p><p aria-label="Last mentor response">{view.sessionHandoff.value.lastMentorResponse}</p></section>}
    <button type="button" disabled={busy||view.writable} onClick={edit}>Request editing</button>
    <form onSubmit={send}><label>Creator message<textarea value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy||!view.writable}/></label><button disabled={busy||!view.writable||!draft.trim()}>Send to Movie Mentor</button></form>
   </div>}

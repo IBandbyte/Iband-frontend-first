@@ -30,3 +30,13 @@ console.log('GREEN APPLICATION_CANONICAL_WORKSPACE_CONTROL_SOURCE_CONTRACT');
 const failed=createStudioBrowserSessionFactory({baseUrl:'https://isolated.example',storage,fetchImpl:async()=>{throw Error('private credential must not escape')}})({getAuthToken:async()=> 'owner-token'});
 const denial=await failed.open();assert.equal(denial.ok,false);assert.equal(denial.failureStage,'vault-discovery');assert.equal(denial.failureDetail,'studio-transport-network-failed');assert.equal(failed.getServices(),null);assert.doesNotMatch(JSON.stringify(denial),/private credential|owner-token/);
 console.log('GREEN APPLICATION_STUDIO_SANITIZED_TRANSPORT_FAILURE_DENIAL');
+
+const {createIsolatedApplicationRecoveryAdoption}=await import('../src/components/studio/mentor/authority/isolated-application-recovery-adoption-boundary.mjs');
+const pair=[{id:'turn-a',role:'creator',text:'Opening'},{id:'mentor-turn-a',role:'mentor',text:'Continue',metadata:{backendMetadata:{creatorTurnId:'turn-a'}}}];
+const handoff={projectId:'film-a',creatorTurnId:'turn-a',operationId:'op:turn-a',revision:2,value:{lastCreatorMessage:'Opening',lastMentorResponse:'Continue'}};
+let supplied=handoff;
+const recovery=createIsolatedApplicationRecoveryAdoption({readSelected:async()=>({ok:true,projectId:'vault',activeProjectId:'film-a',revision:3}),readProject:async()=>({ok:true,projectId:'film-a',revision:2,state:{scenes:[],conversationMessages:pair,sessionHandoff:supplied}}),onVerifiedReadOnly:()=>{}});
+const input={token:'test',selectionVaultId:'vault',projectId:'film-a'};
+assert.deepEqual((await recovery.inspect(input)).snapshot.sessionHandoff,handoff);
+for(const forged of [{...handoff,projectId:'film-b'},{...handoff,revision:1},{...handoff,creatorTurnId:'wrong'},{...handoff,value:{...handoff.value,lastMentorResponse:'forged'}}]){supplied=forged;recovery.invalidate();assert.equal((await recovery.inspect(input)).ok,false);assert.equal(recovery.getSnapshot(),null)}
+console.log('GREEN APPLICATION_STUDIO_VERIFIED_HANDOFF_PROJECTION_AND_FORGERY_DENIAL');

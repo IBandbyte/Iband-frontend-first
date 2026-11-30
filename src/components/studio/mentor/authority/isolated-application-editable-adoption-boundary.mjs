@@ -26,7 +26,9 @@ export function createIsolatedApplicationEditableAdoption({readSelected,readProj
    if(!stillCurrent())return failed('stale-request');
    if(project?.ok!==true||project.projectId!==projectId||project.revision!==readOnlySnapshot.projectRevision||
       !Array.isArray(project.state?.scenes)||
-      JSON.stringify(project.state.scenes)!==JSON.stringify(readOnlySnapshot.scenes))
+      JSON.stringify(project.state.scenes)!==JSON.stringify(readOnlySnapshot.scenes)||
+      JSON.stringify(project.state.conversationMessages)!==JSON.stringify(readOnlySnapshot.conversationMessages)||
+      JSON.stringify(project.state.sessionHandoff)!==JSON.stringify(readOnlySnapshot.sessionHandoff))
     return failed('durable-project-changed');
    // Grant issuance is exclusively server-owned and must verify canonical
    // publication ledger. A local read-only snapshot never generates a grant.
