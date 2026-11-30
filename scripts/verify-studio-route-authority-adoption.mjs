@@ -26,3 +26,7 @@ assert.match(cockpit,/resumeNativeConversation/);
 assert.match(cockpit,/requestEditing/);
 assert.doesNotMatch(cockpit,/CreatorMemory|recordPendingCreatorMessage|globalThis\.__/);
 console.log('GREEN APPLICATION_CANONICAL_WORKSPACE_CONTROL_SOURCE_CONTRACT');
+
+const failed=createStudioBrowserSessionFactory({baseUrl:'https://isolated.example',storage,fetchImpl:async()=>{throw Error('private credential must not escape')}})({getAuthToken:async()=> 'owner-token'});
+const denial=await failed.open();assert.equal(denial.ok,false);assert.equal(denial.failureStage,'vault-discovery');assert.equal(denial.failureDetail,'studio-transport-network-failed');assert.equal(failed.getServices(),null);assert.doesNotMatch(JSON.stringify(denial),/private credential|owner-token/);
+console.log('GREEN APPLICATION_STUDIO_SANITIZED_TRANSPORT_FAILURE_DENIAL');

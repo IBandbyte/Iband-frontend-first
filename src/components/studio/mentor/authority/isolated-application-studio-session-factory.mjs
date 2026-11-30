@@ -12,13 +12,16 @@ export function createApplicationStudioSessionFactory({transport,resolveSelectio
   async function open(){
    invalidate();const own=epoch;
    const current=()=>own===epoch;
+   let stage='token';
    try{
     const token=await getAuthToken();
     if(!current())return {ok:false,reason:'stale-authentication'};
     if(typeof token!=='string'||!token||token.trim()!==token)return {ok:false,reason:'authenticated-token-unavailable'};
+    stage='vault-discovery';
     const id=await resolveSelectionVaultId({token});
     if(!current())return {ok:false,reason:'stale-authentication'};
     if(typeof id!=='string'||!id||id.trim()!==id)return {ok:false,reason:'selection-vault-unavailable'};
+    stage='session-composition';
     const candidate=createAsyncAuthenticatedStudioSession({
      getAuthToken,transport,selectionVaultId:id,readLocalBytes,onSelection,onReadOnly,onEditable,onView,
      onAuthInvalidated:reason=>{if(current()){invalidate();onAuthInvalidated(reason)}}
@@ -27,6 +30,7 @@ export function createApplicationStudioSessionFactory({transport,resolveSelectio
     const opened=await candidate.open();
     if(!current())return {ok:false,reason:'stale-authentication'};
     if(!opened.ok||opened.services.recoveryServices().token!==token){invalidate();return {ok:false,reason:'selection-vault-session-changed'}}
+    stage='selection-proof';
     const proof=await opened.services.studioServices.request('/studio/selection-read',{projectId:id});
     if(!current())return {ok:false,reason:'stale-authentication'};
     if(proof?.ok!==true||proof.projectId!==id||!Number.isSafeInteger(proof.revision)||proof.revision<0||
@@ -35,9 +39,11 @@ export function createApplicationStudioSessionFactory({transport,resolveSelectio
     }
     ready=opened.services;
     return {ok:true,services:ready};
-   }catch{
+   }catch(error){
     if(!current())return {ok:false,reason:'stale-authentication'};
-    invalidate();return {ok:false,reason:'selection-vault-unverified'};
+    const allowed=['studio-transport-network-failed','studio-transport-response-invalid','studio-transport-unavailable','studio-http-denied'];
+    const detail=allowed.includes(error?.message)?error.message:'exception';
+    invalidate();return {ok:false,reason:'selection-vault-unverified',failureStage:stage,failureDetail:detail};
    }
   }
   return Object.freeze({open,invalidate,getServices:()=>ready});
