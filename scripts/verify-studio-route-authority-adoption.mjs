@@ -40,3 +40,12 @@ const input={token:'test',selectionVaultId:'vault',projectId:'film-a'};
 assert.deepEqual((await recovery.inspect(input)).snapshot.sessionHandoff,handoff);
 for(const forged of [{...handoff,projectId:'film-b'},{...handoff,revision:1},{...handoff,creatorTurnId:'wrong'},{...handoff,value:{...handoff.value,lastMentorResponse:'forged'}}]){supplied=forged;recovery.invalidate();assert.equal((await recovery.inspect(input)).ok,false);assert.equal(recovery.getSnapshot(),null)}
 console.log('GREEN APPLICATION_STUDIO_VERIFIED_HANDOFF_PROJECTION_AND_FORGERY_DENIAL');
+
+const {verifySavedFilmDiscovery}=await import('../src/components/studio/mentor/authority/StudioSavedFilmDiscovery.mjs');
+const filmOne='movie-project-11111111-1111-4111-8111-111111111111',filmTwo='movie-project-22222222-2222-4222-8222-222222222222';
+const discovery={ok:true,revision:4,activeProjectId:filmOne,films:[{projectId:filmOne},{projectId:filmTwo}]};
+assert.deepEqual(verifySavedFilmDiscovery(discovery).films,discovery.films);
+for(const bad of [{...discovery,ok:false},{...discovery,revision:-1},{...discovery,activeProjectId:'foreign'},{...discovery,films:[{projectId:filmOne},{projectId:filmOne}]},{...discovery,films:[{projectId:'invalid'}]}])assert.throws(()=>verifySavedFilmDiscovery(bad));
+assert.match(cockpit,/studio\/owned-films/);
+assert.match(cockpit,/Open saved movie/);
+console.log('GREEN APPLICATION_STUDIO_SAVED_FILM_DISCOVERY_PROJECTION_DENIAL');
