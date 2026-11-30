@@ -1,0 +1,34 @@
+name: Isolated Studio Authority Adoption
+on:
+  push:
+    branches:
+      - verify/christmas-studio-authority-adoption
+permissions:
+  contents: read
+jobs:
+  application-owned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preserve existing recovery adoption
+        run: node scripts/verify-isolated-recovery-adoption.mjs
+      - name: Application-owned service composition
+        run: node scripts/verify-isolated-application-owned-studio-service-composition.mjs
+      - name: Application-owned session factory
+        run: node scripts/verify-isolated-application-studio-session-factory.mjs
+      - name: Preserve exact historical provenance denial
+        shell: bash
+        run: |
+          set +e
+          node scripts/verify-movie-mentor-conversation-continuity.mjs > /tmp/original-red.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/original-red.log
+          test "$status" = 1
+          grep -F 'verify-movie-mentor-conversation-continuity.mjs:71' /tmp/original-red.log
+          grep -F 'false !== true' /tmp/original-red.log
+          echo 'HELD ORIGINAL_FRONTEND_LINE_71_RED'
