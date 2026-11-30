@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {createStudioBrowserSessionFactory} from '../src/components/studio/mentor/authority/StudioBrowserSessionFactory.mjs';
 const source=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 assert.match(source('src/App.jsx'),/StudioRouteAuthorityShell createSession=\{createSession\}/);
-assert.match(source('src/components/studio/CreatorWorkspace.jsx'),/Studio workspace migration held/);
+assert.match(source('src/components/studio/CreatorWorkspace.jsx'),/CanonicalCreatorWorkspace services=\{nativeApplicationServices\}/);
 const calls=[];
 const storage={length:0,key(){return null},getItem(){return null}};
 const createSession=createStudioBrowserSessionFactory({baseUrl:'https://isolated.example',storage,fetchImpl:async(url,init)=>{
@@ -18,3 +18,11 @@ assert.ok(calls.every(x=>x.init.headers.Authorization==='Bearer owner-token'&&x.
 assert.equal(calls[0].url,'https://isolated.example/studio/selection-vault');
 session.invalidate();assert.equal(session.getServices(),null);
 console.log('GREEN APPLICATION_ACTUAL_STUDIO_ROUTE_SESSION_FACTORY_AND_LEGACY_WORKSPACE_HELD');
+
+const cockpit=source('src/components/studio/mentor/authority/CanonicalCreatorWorkspace.jsx');
+assert.match(cockpit,/submitNativeConversation\(\{creatorMessage\},\{canonical:true\}\)/);
+assert.match(cockpit,/recoverDurableRegistration/);
+assert.match(cockpit,/resumeNativeConversation/);
+assert.match(cockpit,/requestEditing/);
+assert.doesNotMatch(cockpit,/CreatorMemory|recordPendingCreatorMessage|globalThis\.__/);
+console.log('GREEN APPLICATION_CANONICAL_WORKSPACE_CONTROL_SOURCE_CONTRACT');

@@ -3,9 +3,9 @@ export function createStudioBrowserSessionFactory({baseUrl,fetchImpl=globalThis.
  const base=typeof baseUrl==='string'?baseUrl.trim().replace(/\/$/,''):'';
  const transport=async({path,token,body})=>{
   if(!base||!/^https?:\/\//.test(base)||typeof token!=='string'||!token||!(/^\/studio\/[a-z-]+$/.test(path)||path==='/api/movie-mentor/projects'))throw Error('studio-transport-unavailable');
-  const response=await fetchImpl(base+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',redirect:'error'});
+  const response=await fetchImpl(base+(path==='/api/movie-mentor/projects'?'/studio/native-project-establish':path),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',redirect:'error'});
   const result=await response.json();
-  if(!response.ok)throw Error('studio-http-denied');
+  if(!response.ok&&!(path==='/studio/selection-vault'&&response.status===403&&result?.ok===false))throw Error('studio-http-denied');
   return result;
  };
  const resolveSelectionVaultId=async({token})=>{

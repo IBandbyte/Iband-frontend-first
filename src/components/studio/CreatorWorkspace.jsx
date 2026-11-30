@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import CanonicalCreatorWorkspace from "./mentor/authority/CanonicalCreatorWorkspace.jsx";
 import { listOwnedMovieMentorProjects, recoverMovieMentorCreatorState } from "./mentor/MovieMentorDurableStateSync.js";
 import { projectRecoveredCreatorWorkspace } from "./mentor/MovieMentorRecoveredWorkspaceProjection.js";
 import { commitMovieMentorRecoveryWithLock } from "./mentor/MovieMentorRecoveryLockedCommit.js";
@@ -368,6 +369,6 @@ const styles = {
 // The authority route must never mount the legacy local writer while migration is incomplete.
 const CreatorWorkspace = ({nativeApplicationServices,...props}) => {
   if (!nativeApplicationServices) return <LegacyCreatorWorkspace {...props} />;
-  return <section role="status" aria-label="Studio workspace migration held">Authenticated Studio authority verified. Editing is unavailable until the canonical workspace integration is complete.</section>;
+  return <CanonicalCreatorWorkspace services={nativeApplicationServices} />;
 };
 export default CreatorWorkspace;
