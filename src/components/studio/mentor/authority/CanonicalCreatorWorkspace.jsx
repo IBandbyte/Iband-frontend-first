@@ -2,10 +2,31 @@ import React,{useEffect,useRef,useState} from 'react';
 import {verifySavedFilmDiscovery,normalizeFilmTitle,normalizeFilmBrief} from './StudioSavedFilmDiscovery.mjs';
 import PromptBuilder from '../../PromptBuilder.jsx';
 
+function containsCreatorTurn(view, message) {
+ return Array.isArray(view?.conversationMessages)&&view.conversationMessages.some((entry,index,messages)=>
+  index%2===0&&entry.id===message.id&&entry.role==='creator'&&entry.text===message.text&&
+  messages[index+1]?.role==='mentor'&&
+  messages[index+1]?.metadata?.backendMetadata?.creatorTurnId===message.id
+ );
+}
+
+function verifiedSettlement(result, projectId, message) {
+ const {receipt,view}=result||{};
+ return result?.ok===true&&view?.projectId===projectId&&view.writable===false&&
+  receipt?.ok===true&&receipt.projectId===projectId&&receipt.creatorTurnId===message.id&&
+  typeof receipt.serverCommitId==='string'&&Boolean(receipt.serverCommitId.trim())&&
+  Number.isSafeInteger(receipt.committedRevision)&&receipt.committedRevision>0&&
+  Number.isSafeInteger(view.projectRevision)&&
+  view.projectRevision>=receipt.committedRevision&&containsCreatorTurn(view,message);
+}
+
 // Server projections are display-only until a durable editable admission succeeds.
 export default function CanonicalCreatorWorkspace({services}){
- const [view,setView]=useState(null),[target,setTarget]=useState(''),[draft,setDraft]=useState(''),[busy,setBusy]=useState(true),[notice,setNotice]=useState('Recovering server authority');
- const lifetime=useRef(0),running=useRef(false);
+ const [view,setView]=useState(null),[target,setTarget]=useState(''),[drafts,setDrafts]=useState({}),[busy,setBusy]=useState(true),[notice,setNotice]=useState('Recovering server authority');
+ const lifetime=useRef(0),running=useRef(false),attempts=useRef(new Map());
+ const [needsRecovery,setNeedsRecovery]=useState(false);
+ const draft=view?drafts[view.projectId]||'':'';
+ const setDraft=value=>setDrafts(current=>({...current,[view.projectId]:value}));
  const [saved,setSaved]=useState(null),[savedNotice,setSavedNotice]=useState('Finding saved movies');
  const [titleDraft,setTitleDraft]=useState(''),[titleNotice,setTitleNotice]=useState('');
  const [briefDraft,setBriefDraft]=useState(''),[briefNotice,setBriefNotice]=useState('');
@@ -21,7 +42,7 @@ export default function CanonicalCreatorWorkspace({services}){
  }
  useEffect(()=>{
   const epoch=++lifetime.current;
-  setView(null);setDraft('');setBriefDraft('');setBriefNotice('');setTitleDraft('');setTitleNotice('');setSaved(null);setTarget('');setBusy(true);running.current=true;
+  setView(null);setDrafts({});attempts.current.clear();setNeedsRecovery(false);setBriefDraft('');setBriefNotice('');setTitleDraft('');setTitleNotice('');setSaved(null);setTarget('');setBusy(true);running.current=true;
   (async()=>{
    try{
     const journal=await services.recoverDurableRegistration({});
@@ -39,16 +60,34 @@ export default function CanonicalCreatorWorkspace({services}){
   })();
   return ()=>{lifetime.current++;running.current=false};
  },[services]);
- async function run(action,{clear=false,refresh=false}={}){
+ async function run(action,{refresh=false,recovering=false}={}){
   if(running.current)return;
   running.current=true;setBusy(true);const epoch=lifetime.current;
-  try{const result=await action();if(epoch!==lifetime.current)return;show(result);if(clear){setDraft('');setNotice('Conversation saved.');}}
-  catch{if(epoch===lifetime.current){setView(null);setNotice('Server outcome unverified. Recover the film before editing again.')}}
+  try{
+   const result=await action();
+   if(epoch!==lifetime.current)return;
+   show(result);
+   setNeedsRecovery(false);
+   if(recovering&&result.view?.writable===false){
+    const projectId=result.view.projectId,attempt=attempts.current.get(projectId);
+    if(attempt){
+     attempts.current.delete(projectId);
+     if(containsCreatorTurn(result.view,attempt)){
+      setDrafts(current=>({...current,[projectId]:''}));
+      setNotice('Conversation saved.');
+     }else setNotice('Film recovered. Your draft is ready to send.');
+    }
+   }
+  }catch{
+   if(epoch===lifetime.current){
+    setNeedsRecovery(true);
+    setNotice('Server outcome unverified. Recover the film before editing again.');
+   }
+  }
   finally{if(epoch===lifetime.current){if(refresh)await refreshSaved(epoch);if(epoch===lifetime.current){running.current=false;setBusy(false)}}}
  }
- function create(){setView(null);setDraft('');void run(()=>services.recoverDurableRegistration({projectId:'movie-project-'+uuid()}),{refresh:true});}
+ function create(){void run(()=>services.recoverDurableRegistration({projectId:'movie-project-'+uuid()}),{refresh:true});}
  function recover(projectId=target.trim()){if(!projectId)return;
-  setView(null);setDraft('');
   void run(async()=>{
    const {selectionVaultId}=context();
    const selection=await services.studioServices.request('/studio/selection-read',{projectId:selectionVaultId});
@@ -57,14 +96,16 @@ export default function CanonicalCreatorWorkspace({services}){
     const changed=await services.studioServices.request('/studio/selection-change',{projectId:selectionVaultId,expectedRevision:selection.revision,operationId:uuid(),nextActiveProjectId:projectId});
     if(!changed?.ok)return {ok:false};
    }
-   return services.resumeNativeConversation({projectId});
-  },{refresh:true});
+   const reopened=await services.resumeNativeConversation({projectId});
+   if(reopened?.view?.projectId!==projectId||reopened.view.writable!==false)return {ok:false};
+   return reopened;
+  },{refresh:true,recovering:true});
  }
  useEffect(()=>{setTitleDraft(saved?.films.find(f=>f.projectId===view?.projectId)?.title||'');setTitleNotice('');},[view?.projectId,saved?.films.find(f=>f.projectId===view?.projectId)?.title]);
  const savedBrief=saved?.films.find(f=>f.projectId===view?.projectId)?.brief?.prompt;
  useEffect(()=>{setBriefDraft(savedBrief||'');setBriefNotice('');},[view?.projectId,savedBrief]);
  async function saveBrief(){
-  if(running.current||!view||view.writable||!saved?.films.some(f=>f.projectId===view.projectId))return;
+  if(running.current||needsRecovery||!view||view.writable||!saved?.films.some(f=>f.projectId===view.projectId))return;
   let brief;try{brief=normalizeFilmBrief({mode:'ai-movie',prompt:briefDraft})}catch{setBriefNotice('Film brief is invalid.');return;}
   const epoch=lifetime.current,projectId=view.projectId,expectedRevision=saved.revision;
   running.current=true;setBusy(true);setBriefNotice('Saving film brief');
@@ -84,7 +125,7 @@ export default function CanonicalCreatorWorkspace({services}){
  }
  async function rename(event){
   event.preventDefault();
-  if(running.current||!view||view.writable||!saved?.films.some(f=>f.projectId===view.projectId))return;
+  if(running.current||needsRecovery||!view||view.writable||!saved?.films.some(f=>f.projectId===view.projectId))return;
   let title;try{title=normalizeFilmTitle(titleDraft)}catch{setTitleNotice('Enter a valid movie title.');return;}
   const epoch=lifetime.current,projectId=view.projectId,expectedRevision=saved.revision;
   running.current=true;setBusy(true);setTitleNotice('Saving movie title');
@@ -103,18 +144,40 @@ export default function CanonicalCreatorWorkspace({services}){
   finally{if(epoch===lifetime.current){running.current=false;setBusy(false)}}
  }
  function edit(){void run(()=>services.applicationSecondFilm.requestEditing({...context(),operationId:uuid()}));}
- function send(event){
+ async function send(event){
   event.preventDefault();
-  if(!view||!draft.trim())return;
+  if(running.current||needsRecovery||!view||!draft.trim())return;
   const creatorMessage={id:uuid(),role:'creator',text:draft.trim()};
   const epoch=lifetime.current,projectId=view.projectId;
-  void run(async()=>{
+  running.current=true;setBusy(true);setNotice('Saving conversation…');
+  try{
    if(!view.writable){
     const admitted=await services.applicationSecondFilm.requestEditing({...context(),operationId:uuid()});
-    if(epoch!==lifetime.current||admitted?.ok!==true||admitted.view?.projectId!==projectId||admitted.view.writable!==true)return {ok:false};
+    if(epoch!==lifetime.current)return;
+    if(admitted?.ok!==true||admitted.view?.projectId!==projectId||admitted.view.writable!==true){
+     setNeedsRecovery(true);
+     setNotice('Conversation was not submitted. Editing could not be verified. Your draft is still here.');
+     return;
+    }
    }
-   return services.submitNativeConversation({creatorMessage},{canonical:true});
-  },{clear:true});
+   attempts.current.set(projectId,creatorMessage);
+   const result=await services.submitNativeConversation({creatorMessage},{canonical:true});
+   if(epoch!==lifetime.current)return;
+   if(!verifiedSettlement(result,projectId,creatorMessage))throw Error('conversation-save-unverified');
+   show(result);
+   attempts.current.delete(projectId);
+   setDraft('');
+   setNotice('Conversation saved.');
+  }catch{
+   if(epoch===lifetime.current){
+    setNeedsRecovery(true);
+    setNotice(attempts.current.has(projectId)
+     ?'Conversation save could not be confirmed. Your draft is still here. Recover the film before trying again.'
+     :'Conversation was not submitted. Editing could not be verified. Your draft is still here.');
+   }
+  }finally{
+   if(epoch===lifetime.current){running.current=false;setBusy(false);}
+  }
  }
  return <section aria-label="Canonical Movie Mentor workspace" style={{maxWidth:760,margin:'auto',padding:24}}>
   <h1>Movie Mentor Studio</h1>
@@ -128,22 +191,22 @@ export default function CanonicalCreatorWorkspace({services}){
   </section>
   <label>Film identity <input value={target} onChange={e=>setTarget(e.target.value)} disabled={busy}/></label>
   <button type="button" onClick={()=>recover()} disabled={busy||!target.trim()}>Recover film</button>
-  {view&&<div><h2>Selected film</h2><output aria-label="Selected film identity">{view.projectId}</output><p>{view.writable?'Server editable':'Read only'}</p>
+  {view&&<div><h2>Selected film</h2><output aria-label="Selected film identity">{view.projectId}</output><p>{needsRecovery?'Recovery required':view.writable?'Server editable':'Read only'}</p>
    <h3 aria-label="Selected movie title">{saved?.films.find(f=>f.projectId===view.projectId)?.title||'Untitled movie'}</h3>
-   <form onSubmit={rename}><label>Movie title <input aria-label="Movie title" maxLength={120} value={titleDraft} onChange={e=>setTitleDraft(e.target.value)} disabled={busy||view.writable||!saved?.films.some(f=>f.projectId===view.projectId)}/></label><button type="submit" disabled={busy||view.writable||!titleDraft.trim()||!saved?.films.some(f=>f.projectId===view.projectId)}>Save movie title</button><p>{titleNotice}</p></form>
+   <form onSubmit={rename}><label>Movie title <input aria-label="Movie title" maxLength={120} value={titleDraft} onChange={e=>setTitleDraft(e.target.value)} disabled={busy||needsRecovery||view.writable||!saved?.films.some(f=>f.projectId===view.projectId)}/></label><button type="submit" disabled={busy||needsRecovery||view.writable||!titleDraft.trim()||!saved?.films.some(f=>f.projectId===view.projectId)}>Save movie title</button><p>{titleNotice}</p></form>
    <details aria-label="Film planning"><summary>Film brief and guided prompts</summary>
     <p>Creator mode: AI Movie Making. Save your planning brief before sending it to the Mentor. Other creator modes are not available in this workspace yet.</p>
-    <PromptBuilder creatorType="video" creatorMode="ai-movie" creatorModeLabel="AI Movie Making" value={briefDraft} onChange={setBriefDraft} disabled={busy||view.writable||!saved?.films.some(f=>f.projectId===view.projectId)}/>
-    <button type="button" disabled={busy||view.writable||briefDraft.length>12000||!saved?.films.some(f=>f.projectId===view.projectId)||briefDraft===(savedBrief||'')} onClick={saveBrief}>Save film brief</button>
+    <PromptBuilder creatorType="video" creatorMode="ai-movie" creatorModeLabel="AI Movie Making" value={briefDraft} onChange={setBriefDraft} disabled={busy||needsRecovery||view.writable||!saved?.films.some(f=>f.projectId===view.projectId)}/>
+    <button type="button" disabled={busy||needsRecovery||view.writable||briefDraft.length>12000||!saved?.films.some(f=>f.projectId===view.projectId)||briefDraft===(savedBrief||'')} onClick={saveBrief}>Save film brief</button>
     <p role="status">{briefNotice}</p>
     <output aria-label="Saved film brief">{savedBrief||''}</output>
-    <button type="button" disabled={busy||!savedBrief||Boolean(draft.trim())} onClick={()=>setDraft(savedBrief)}>Use saved brief in conversation</button>
+    <button type="button" disabled={busy||needsRecovery||!savedBrief||Boolean(draft.trim())} onClick={()=>setDraft(savedBrief)}>Use saved brief in conversation</button>
    </details>
    <section aria-label="Verified scenes"><h3>Scenes</h3>{view.scenes.length? <ol>{view.scenes.map(scene=><li key={scene.id}>{scene.text}</li>)}</ol>:<p>No saved scenes yet.</p>}<p>Scene editing is not available yet.</p></section>
    <div aria-label="Canonical conversation">{(view.conversationMessages||[]).map(m=><p key={m.id}><strong>{m.role}: </strong>{m.text}</p>)}</div>
    {view.sessionHandoff&&<section aria-label="Verified session handoff"><h3>Continue your film</h3><p aria-label="Last creator message">{view.sessionHandoff.value.lastCreatorMessage}</p><p aria-label="Last mentor response">{view.sessionHandoff.value.lastMentorResponse}</p></section>}
-   <button type="button" disabled={busy||view.writable} onClick={edit}>Request editing</button>
-   <form onSubmit={send}><label>Creator message<textarea value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy}/></label><button disabled={busy||!draft.trim()}>Send to Movie Mentor</button></form>
+   <button type="button" disabled={busy||needsRecovery||view.writable} onClick={edit}>Request editing</button>
+   <form onSubmit={send}><label>Creator message<textarea value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy||needsRecovery}/></label><button disabled={busy||needsRecovery||!draft.trim()}>Send to Movie Mentor</button></form>
   </div>}
  </section>;
 }
