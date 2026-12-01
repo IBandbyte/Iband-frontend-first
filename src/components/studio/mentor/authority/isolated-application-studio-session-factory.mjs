@@ -5,31 +5,33 @@ import {createAsyncAuthenticatedStudioSession} from './isolated-application-stud
 export function createApplicationStudioSessionFactory({transport,resolveSelectionVaultId,readLocalBytes,onSelection=()=>{},onReadOnly=()=>{},onEditable=()=>{},onView=()=>{}}={}){
  if([transport,resolveSelectionVaultId,readLocalBytes,onSelection,onReadOnly,onEditable,onView].some(x=>typeof x!=='function'))
   throw Error('application-studio-factory-dependencies-required');
- return function createSession({getAuthToken,onAuthInvalidated=()=>{}}={}){
+ return function createSession({getAuthToken,isAuthCurrent=()=>true,onAuthInvalidated=()=>{}}={}){
   if(typeof getAuthToken!=='function'||typeof onAuthInvalidated!=='function')throw Error('application-studio-auth-required');
   let epoch=0,inner=null,ready=null;
   function invalidate(){epoch++;ready=null;const prior=inner;inner=null;prior?.invalidate();}
   async function open(){
    invalidate();const own=epoch;
-   const current=()=>own===epoch;
-   let stage='token';
+   const current=()=>own===epoch&&isAuthCurrent();
+   let stage='vault-discovery';
    try{
-    const token=await getAuthToken();
-    if(!current())return {ok:false,reason:'stale-authentication'};
-    if(typeof token!=='string'||!token||token.trim()!==token)return {ok:false,reason:'authenticated-token-unavailable'};
-    stage='vault-discovery';
-    const id=await resolveSelectionVaultId({token});
+    const getCurrentToken=async()=>{
+     if(!current())throw Error('stale-authentication');
+     const token=await getAuthToken();
+     if(!current()||typeof token!=='string'||!token||token.trim()!==token)throw Error('authenticated-token-unavailable');
+     return token;
+    };
+    const id=await resolveSelectionVaultId({getAuthToken:getCurrentToken});
     if(!current())return {ok:false,reason:'stale-authentication'};
     if(typeof id!=='string'||!id||id.trim()!==id)return {ok:false,reason:'selection-vault-unavailable'};
     stage='session-composition';
     const candidate=createAsyncAuthenticatedStudioSession({
-     getAuthToken,transport,selectionVaultId:id,readLocalBytes,onSelection,onReadOnly,onEditable,onView,
+     getAuthToken:getCurrentToken,isAuthCurrent:current,transport,selectionVaultId:id,readLocalBytes,onSelection,onReadOnly,onEditable,onView,
      onAuthInvalidated:reason=>{if(current()){invalidate();onAuthInvalidated(reason)}}
     });
     inner=candidate;
     const opened=await candidate.open();
     if(!current())return {ok:false,reason:'stale-authentication'};
-    if(!opened.ok||opened.services.recoveryServices().token!==token){invalidate();return {ok:false,reason:'selection-vault-session-changed'}}
+    if(!opened.ok){invalidate();return opened;}
     stage='selection-proof';
     const proof=await opened.services.studioServices.request('/studio/selection-read',{projectId:id});
     if(!current())return {ok:false,reason:'stale-authentication'};

@@ -1,6 +1,6 @@
 const MOVIE_MENTOR_CREATOR_AUTH_TRANSPORT_VERSION = "1.2.1";
 
-let currentAuthState = Object.freeze({ isLoaded: false, isSignedIn: false, getToken: null });
+let currentAuthState = Object.freeze({ isLoaded: false, isSignedIn: false, sessionId: null, userId: null, getToken: null });
 const authStateListeners = new Set();
 
 function clean(value) { return typeof value === "string" ? value.trim() : ""; }
@@ -17,6 +17,8 @@ function setMovieMentorCreatorAuthState(authState = {}) {
   currentAuthState = Object.freeze({
     isLoaded: authState?.isLoaded === true,
     isSignedIn: authState?.isSignedIn === true,
+    sessionId: clean(authState?.sessionId) || null,
+    userId: clean(authState?.userId) || null,
     getToken: typeof authState?.getToken === "function" ? authState.getToken : null,
   });
   notifyAuthStateListeners();
@@ -24,7 +26,7 @@ function setMovieMentorCreatorAuthState(authState = {}) {
 }
 
 function clearMovieMentorCreatorAuthState() {
-  currentAuthState = Object.freeze({ isLoaded: false, isSignedIn: false, getToken: null });
+  currentAuthState = Object.freeze({ isLoaded: false, isSignedIn: false, sessionId: null, userId: null, getToken: null });
   notifyAuthStateListeners();
 }
 

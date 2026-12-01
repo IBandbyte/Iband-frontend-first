@@ -42,7 +42,7 @@ export default function CanonicalCreatorWorkspace({services}){
  async function run(action,{clear=false,refresh=false}={}){
   if(running.current)return;
   running.current=true;setBusy(true);const epoch=lifetime.current;
-  try{const result=await action();if(epoch!==lifetime.current)return;show(result);if(clear)setDraft('');}
+  try{const result=await action();if(epoch!==lifetime.current)return;show(result);if(clear){setDraft('');setNotice('Conversation saved.');}}
   catch{if(epoch===lifetime.current){setView(null);setNotice('Server outcome unverified. Recover the film before editing again.')}}
   finally{if(epoch===lifetime.current){if(refresh)await refreshSaved(epoch);if(epoch===lifetime.current){running.current=false;setBusy(false)}}}
  }
@@ -50,7 +50,7 @@ export default function CanonicalCreatorWorkspace({services}){
  function recover(projectId=target.trim()){if(!projectId)return;
   setView(null);setDraft('');
   void run(async()=>{
-   const {token,selectionVaultId}=context();
+   const {selectionVaultId}=context();
    const selection=await services.studioServices.request('/studio/selection-read',{projectId:selectionVaultId});
    if(!selection?.ok)return {ok:false};
    if(selection.activeProjectId!==projectId){
@@ -103,7 +103,19 @@ export default function CanonicalCreatorWorkspace({services}){
   finally{if(epoch===lifetime.current){running.current=false;setBusy(false)}}
  }
  function edit(){void run(()=>services.applicationSecondFilm.requestEditing({...context(),operationId:uuid()}));}
- function send(event){event.preventDefault();if(!view?.writable||!draft.trim())return;const creatorMessage={id:uuid(),role:'creator',text:draft.trim()};void run(()=>services.submitNativeConversation({creatorMessage},{canonical:true}),{clear:true});}
+ function send(event){
+  event.preventDefault();
+  if(!view||!draft.trim())return;
+  const creatorMessage={id:uuid(),role:'creator',text:draft.trim()};
+  const epoch=lifetime.current,projectId=view.projectId;
+  void run(async()=>{
+   if(!view.writable){
+    const admitted=await services.applicationSecondFilm.requestEditing({...context(),operationId:uuid()});
+    if(epoch!==lifetime.current||admitted?.ok!==true||admitted.view?.projectId!==projectId||admitted.view.writable!==true)return {ok:false};
+   }
+   return services.submitNativeConversation({creatorMessage},{canonical:true});
+  },{clear:true});
+ }
  return <section aria-label="Canonical Movie Mentor workspace" style={{maxWidth:760,margin:'auto',padding:24}}>
   <h1>Movie Mentor Studio</h1>
   <output aria-label="Creator browser session identity">{creatorSessionId}</output>
@@ -125,13 +137,13 @@ export default function CanonicalCreatorWorkspace({services}){
     <button type="button" disabled={busy||view.writable||briefDraft.length>12000||!saved?.films.some(f=>f.projectId===view.projectId)||briefDraft===(savedBrief||'')} onClick={saveBrief}>Save film brief</button>
     <p role="status">{briefNotice}</p>
     <output aria-label="Saved film brief">{savedBrief||''}</output>
-    <button type="button" disabled={busy||!view.writable||!savedBrief||Boolean(draft.trim())} onClick={()=>setDraft(savedBrief)}>Use saved brief in conversation</button>
+    <button type="button" disabled={busy||!savedBrief||Boolean(draft.trim())} onClick={()=>setDraft(savedBrief)}>Use saved brief in conversation</button>
    </details>
    <section aria-label="Verified scenes"><h3>Scenes</h3>{view.scenes.length? <ol>{view.scenes.map(scene=><li key={scene.id}>{scene.text}</li>)}</ol>:<p>No saved scenes yet.</p>}<p>Scene editing is not available yet.</p></section>
    <div aria-label="Canonical conversation">{(view.conversationMessages||[]).map(m=><p key={m.id}><strong>{m.role}: </strong>{m.text}</p>)}</div>
    {view.sessionHandoff&&<section aria-label="Verified session handoff"><h3>Continue your film</h3><p aria-label="Last creator message">{view.sessionHandoff.value.lastCreatorMessage}</p><p aria-label="Last mentor response">{view.sessionHandoff.value.lastMentorResponse}</p></section>}
    <button type="button" disabled={busy||view.writable} onClick={edit}>Request editing</button>
-   <form onSubmit={send}><label>Creator message<textarea value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy||!view.writable}/></label><button disabled={busy||!view.writable||!draft.trim()}>Send to Movie Mentor</button></form>
+   <form onSubmit={send}><label>Creator message<textarea value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy}/></label><button disabled={busy||!draft.trim()}>Send to Movie Mentor</button></form>
   </div>}
  </section>;
 }

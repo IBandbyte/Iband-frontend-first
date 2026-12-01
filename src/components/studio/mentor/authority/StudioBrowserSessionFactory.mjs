@@ -9,9 +9,9 @@ export function createStudioBrowserSessionFactory({baseUrl,fetchImpl=(...args)=>
   if(!response.ok&&!(path==='/studio/selection-vault'&&response.status===403&&result?.ok===false))throw Error('studio-http-denied');
   return result;
  };
- const resolveSelectionVaultId=async({token})=>{
-  let proof=await transport({path:'/studio/selection-vault',token,body:{}});
-  if(proof?.ok!==true)proof=await transport({path:'/studio/selection-vault-create',token,body:{}});
+ const resolveSelectionVaultId=async({getAuthToken})=>{
+  let proof=await transport({path:'/studio/selection-vault',token:await getAuthToken(),body:{}});
+  if(proof?.ok!==true)proof=await transport({path:'/studio/selection-vault-create',token:await getAuthToken(),body:{}});
   return proof?.ok===true?proof.vaultId:null;
  };
  const readLocalBytes=()=>JSON.stringify(Array.from({length:storage.length},(_,i)=>storage.key(i)).sort().map(key=>[key,storage.getItem(key)]));

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useLayoutEffect } from "react";
 import { useAuth } from "@clerk/react";
 import {
   setMovieMentorCreatorAuthState,
@@ -6,12 +6,13 @@ import {
 } from "./MovieMentorCreatorAuthenticationTransport.js";
 
 export default function MovieMentorCreatorAuthenticationBridge() {
-  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { isLoaded, isSignedIn, sessionId, userId, getToken } = useAuth();
 
-  useEffect(() => {
-    setMovieMentorCreatorAuthState({ isLoaded, isSignedIn, getToken });
-    return () => clearMovieMentorCreatorAuthState();
-  }, [isLoaded, isSignedIn, getToken]);
+  useLayoutEffect(() => {
+    setMovieMentorCreatorAuthState({ isLoaded, isSignedIn, sessionId, userId, getToken });
+  }, [isLoaded, isSignedIn, sessionId, userId, getToken]);
+
+  useLayoutEffect(() => () => clearMovieMentorCreatorAuthState(), []);
 
   return null;
 }

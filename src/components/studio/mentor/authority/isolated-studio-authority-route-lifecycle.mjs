@@ -5,43 +5,56 @@ export function createStudioAuthorityRouteLifecycle({
 }={}){
  if([getAuthState,subscribeAuth,createSession,onReady,onDenied].some(x=>typeof x!=='function'))
   throw Error('studio-route-lifecycle-dependencies-required');
- let epoch=0,session=null,readyServices=null,unsubscribe=null,active=false;
+ let epoch=0,identity=null,session=null,readyServices=null,unsubscribe=null,active=false;
  const eligible=state=>state?.isLoaded===true&&state?.isSignedIn===true
-   &&typeof state?.getToken==='function';
+   &&Boolean(state.sessionId)&&Boolean(state.userId)&&typeof state.getToken==='function';
+ const sameSession=(a,b)=>eligible(a)&&eligible(b)&&a.sessionId===b.sessionId&&a.userId===b.userId;
  const clear=()=>{
-   epoch++;
+   epoch++;identity=null;
    const prior=session;session=null;readyServices=null;
    try{prior?.invalidate()}catch{}
    onReady(null);
  };
  async function refresh(){
-   clear();
-   const own=epoch;
    if(!active)return;
    let state;
-   try{state=getAuthState()}catch{onDenied('auth-state-unavailable');return;}
+   try{state=getAuthState()}catch{clear();onDenied('auth-state-unavailable');return;}
+   if(sameSession(identity,state))return;
+   clear();
    if(!eligible(state)){onDenied('creator-authentication-required');return;}
+   const own=epoch;
+   const isAuthCurrent=()=>active&&own===epoch&&sameSession(state,getAuthState());
+   const getAuthToken=async()=>{
+    while(isAuthCurrent()){
+     const {getToken}=getAuthState();
+     try{
+      const token=await getToken();
+      if(isAuthCurrent()&&getAuthState().getToken===getToken)return token;
+     }catch(error){
+      if(isAuthCurrent()&&getAuthState().getToken===getToken)throw error;
+     }
+    }
+    throw Error('creator-session-changed');
+   };
    let candidate;
-   try{candidate=createSession({getAuthToken:state.getToken,onAuthInvalidated:reason=>{
+   try{candidate=createSession({getAuthToken,isAuthCurrent,onAuthInvalidated:reason=>{
      if(!active||own!==epoch||session!==candidate)return;
      clear();onDenied(reason);
-     const retryEpoch=epoch;
-     if(reason==='authenticated-session-rotated')queueMicrotask(()=>{if(active&&epoch===retryEpoch)void refresh();});
    }});}
    catch{onDenied('studio-composition-unavailable');return;}
    if(!candidate||typeof candidate.open!=='function'||
       typeof candidate.invalidate!=='function'){
      onDenied('studio-composition-invalid');return;
    }
-   session=candidate;
+   identity=state;session=candidate;
    let result;
    try{result=await candidate.open()}catch{result={ok:false,reason:'studio-auth-unavailable'}}
    if(!active||own!==epoch||session!==candidate){
      try{candidate.invalidate()}catch{};return;
    }
-   let now;
-   try{now=getAuthState()}catch{now=null}
-   if(!eligible(now)||now.getToken!==state.getToken){
+   let current=false;
+   try{current=isAuthCurrent()}catch{}
+   if(!current){
      clear();onDenied('creator-session-changed');return;
    }
    if(result?.ok!==true||!result.services){
