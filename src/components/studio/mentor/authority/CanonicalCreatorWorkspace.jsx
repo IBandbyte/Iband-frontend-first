@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {verifySavedFilmDiscovery,normalizeFilmTitle} from './StudioSavedFilmDiscovery.mjs';
+import {verifySavedFilmDiscovery,normalizeFilmTitle,normalizeFilmBrief} from './StudioSavedFilmDiscovery.mjs';
+import PromptBuilder from '../../PromptBuilder.jsx';
 
 // Server projections are display-only until a durable editable admission succeeds.
 export default function CanonicalCreatorWorkspace({services}){
@@ -7,6 +8,7 @@ export default function CanonicalCreatorWorkspace({services}){
  const lifetime=useRef(0),running=useRef(false);
  const [saved,setSaved]=useState(null),[savedNotice,setSavedNotice]=useState('Finding saved movies');
  const [titleDraft,setTitleDraft]=useState(''),[titleNotice,setTitleNotice]=useState('');
+ const [briefDraft,setBriefDraft]=useState(''),[briefNotice,setBriefNotice]=useState('');
  const discoverySequence=useRef(0);
  const [creatorSessionId]=useState(()=>globalThis.crypto.randomUUID());
  const uuid=()=>globalThis.crypto.randomUUID();
@@ -19,7 +21,7 @@ export default function CanonicalCreatorWorkspace({services}){
  }
  useEffect(()=>{
   const epoch=++lifetime.current;
-  setView(null);setDraft('');setTitleDraft('');setTitleNotice('');setSaved(null);setTarget('');setBusy(true);running.current=true;
+  setView(null);setDraft('');setBriefDraft('');setBriefNotice('');setTitleDraft('');setTitleNotice('');setSaved(null);setTarget('');setBusy(true);running.current=true;
   (async()=>{
    try{
     const journal=await services.recoverDurableRegistration({});
@@ -59,6 +61,27 @@ export default function CanonicalCreatorWorkspace({services}){
   },{refresh:true});
  }
  useEffect(()=>{setTitleDraft(saved?.films.find(f=>f.projectId===view?.projectId)?.title||'');setTitleNotice('');},[view?.projectId,saved?.films.find(f=>f.projectId===view?.projectId)?.title]);
+ const savedBrief=saved?.films.find(f=>f.projectId===view?.projectId)?.brief?.prompt;
+ useEffect(()=>{setBriefDraft(savedBrief||'');setBriefNotice('');},[view?.projectId,savedBrief]);
+ async function saveBrief(){
+  if(running.current||!view||view.writable||!saved?.films.some(f=>f.projectId===view.projectId))return;
+  let brief;try{brief=normalizeFilmBrief({mode:'ai-movie',prompt:briefDraft})}catch{setBriefNotice('Film brief is invalid.');return;}
+  const epoch=lifetime.current,projectId=view.projectId,expectedRevision=saved.revision;
+  running.current=true;setBusy(true);setBriefNotice('Saving film brief');
+  try{
+   const result=await services.studioServices.request('/studio/film-brief',{projectId,brief,expectedRevision});
+   if(epoch!==lifetime.current)return;
+   if(result?.ok!==true||result.projectId!==projectId||result.revision!==expectedRevision+1||JSON.stringify(normalizeFilmBrief(result.brief))!==JSON.stringify(brief))throw Error('brief-update-unverified');
+   const confirmed=await refreshSaved(epoch);
+   if(epoch!==lifetime.current)return;
+   if(!confirmed||confirmed.revision<result.revision||JSON.stringify(confirmed.films.find(f=>f.projectId===projectId)?.brief)!==JSON.stringify(brief))throw Error('brief-readback-unverified');
+   const recovered=await services.resumeNativeConversation({projectId});
+   if(epoch!==lifetime.current)return;
+   if(recovered?.ok!==true||recovered.view?.projectId!==projectId||recovered.view.writable!==false)throw Error('brief-recovery-unverified');
+   show(recovered);setBriefNotice('Film brief saved.');
+  }catch{if(epoch===lifetime.current){setView(null);setNotice('Brief outcome unverified. Recover the film before editing again.');await refreshSaved(epoch);}}
+  finally{if(epoch===lifetime.current){running.current=false;setBusy(false)}}
+ }
  async function rename(event){
   event.preventDefault();
   if(running.current||!view||view.writable||!saved?.films.some(f=>f.projectId===view.projectId))return;
@@ -96,6 +119,15 @@ export default function CanonicalCreatorWorkspace({services}){
   {view&&<div><h2>Selected film</h2><output aria-label="Selected film identity">{view.projectId}</output><p>{view.writable?'Server editable':'Read only'}</p>
    <h3 aria-label="Selected movie title">{saved?.films.find(f=>f.projectId===view.projectId)?.title||'Untitled movie'}</h3>
    <form onSubmit={rename}><label>Movie title <input aria-label="Movie title" maxLength={120} value={titleDraft} onChange={e=>setTitleDraft(e.target.value)} disabled={busy||view.writable||!saved?.films.some(f=>f.projectId===view.projectId)}/></label><button type="submit" disabled={busy||view.writable||!titleDraft.trim()||!saved?.films.some(f=>f.projectId===view.projectId)}>Save movie title</button><p>{titleNotice}</p></form>
+   <details aria-label="Film planning"><summary>Film brief and guided prompts</summary>
+    <p>Creator mode: AI Movie Making. Save your planning brief before sending it to the Mentor. Other creator modes are not available in this workspace yet.</p>
+    <PromptBuilder creatorType="video" creatorMode="ai-movie" creatorModeLabel="AI Movie Making" value={briefDraft} onChange={setBriefDraft} disabled={busy||view.writable||!saved?.films.some(f=>f.projectId===view.projectId)}/>
+    <button type="button" disabled={busy||view.writable||briefDraft.length>12000||!saved?.films.some(f=>f.projectId===view.projectId)||briefDraft===(savedBrief||'')} onClick={saveBrief}>Save film brief</button>
+    <p role="status">{briefNotice}</p>
+    <output aria-label="Saved film brief">{savedBrief||''}</output>
+    <button type="button" disabled={busy||!view.writable||!savedBrief||Boolean(draft.trim())} onClick={()=>setDraft(savedBrief)}>Use saved brief in conversation</button>
+   </details>
+   <section aria-label="Verified scenes"><h3>Scenes</h3>{view.scenes.length? <ol>{view.scenes.map(scene=><li key={scene.id}>{scene.text}</li>)}</ol>:<p>No saved scenes yet.</p>}<p>Scene editing is not available yet.</p></section>
    <div aria-label="Canonical conversation">{(view.conversationMessages||[]).map(m=><p key={m.id}><strong>{m.role}: </strong>{m.text}</p>)}</div>
    {view.sessionHandoff&&<section aria-label="Verified session handoff"><h3>Continue your film</h3><p aria-label="Last creator message">{view.sessionHandoff.value.lastCreatorMessage}</p><p aria-label="Last mentor response">{view.sessionHandoff.value.lastMentorResponse}</p></section>}
    <button type="button" disabled={busy||view.writable} onClick={edit}>Request editing</button>
