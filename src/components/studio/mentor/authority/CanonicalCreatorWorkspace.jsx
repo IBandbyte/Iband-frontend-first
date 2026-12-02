@@ -22,6 +22,27 @@ function verifiedSettlement(result, projectId, message) {
   view.projectRevision>=receipt.committedRevision&&containsCreatorTurn(view,message);
 }
 
+function containsDevelopmentEdit(view, edit) {
+ const {scenes, development = {}} = view;
+ const approvals = development.approvals ?? [];
+ switch (edit.type) {
+  case 'scene':
+   return scenes.some(scene => scene.id === edit.id && scene.text === edit.text);
+  case 'order':
+   return scenes.length === edit.ids.length && scenes.every((scene, index) => scene.id === edit.ids[index]);
+  case 'script':
+   return development.script === edit.text;
+  case 'approval':
+   return approvals.some(approval => approval.id === edit.id && approval.text === edit.text && !approval.withdrawn);
+  case 'withdraw-approval':
+   return approvals.some(approval => approval.id === edit.id && approval.withdrawn === true);
+  case 'stage':
+   return development.stage === edit.stage;
+  default:
+   return false;
+ }
+}
+
 // Server projections are display-only until a durable editable admission succeeds.
 export default function CanonicalCreatorWorkspace({services}){
  const [view,setView]=useState(null),[target,setTarget]=useState(''),[drafts,setDrafts]=useState({}),[busy,setBusy]=useState(true),[notice,setNotice]=useState('Recovering server authority');
@@ -63,13 +84,14 @@ export default function CanonicalCreatorWorkspace({services}){
   })();
   return ()=>{lifetime.current++;running.current=false};
  },[services]);
- async function run(action,{refresh=false,recovering=false}={}){
+ async function run(action,{refresh=false,recovering=false,successNotice}={}){
   if(running.current)return;
   running.current=true;setBusy(true);const epoch=lifetime.current;
   try{
    const result=await action();
    if(epoch!==lifetime.current)return;
    show(result);
+   if(successNotice)setNotice(successNotice);
    setNeedsRecovery(false);
    if(recovering&&result.view?.writable===false){
     const projectId=result.view.projectId,attempt=attempts.current.get(projectId);
@@ -155,9 +177,10 @@ export default function CanonicalCreatorWorkspace({services}){
    const result=await services.studioServices.request('/studio/film-development',{projectId,expectedRevision:projectRevision,edit});
    if(result?.ok!==true||result.projectId!==projectId||result.revision!==projectRevision+1)return {ok:false};
    const opened=await services.resumeNativeConversation({projectId});
-   if(opened?.view?.projectId!==projectId||opened.view.writable!==false||opened.view.projectRevision!==result.revision)return {ok:false};
+   if(opened?.view?.projectId!==projectId||opened.view.writable!==false||opened.view.projectRevision!==result.revision||
+      !containsDevelopmentEdit(opened.view,edit))return {ok:false};
    return opened;
-  });
+  },{successNotice:'Film development saved.'});
  }
  function edit(){void run(()=>services.applicationSecondFilm.requestEditing({...context(),operationId:uuid()}));}
  function startDevelopmentPrompt(prompt){
