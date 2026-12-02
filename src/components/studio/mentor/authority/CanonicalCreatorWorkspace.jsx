@@ -146,7 +146,7 @@ export default function CanonicalCreatorWorkspace({services}){
    if(epoch!==lifetime.current)return;
    if(recovered?.ok!==true||recovered.view?.projectId!==projectId||recovered.view.writable!==false)throw Error('brief-recovery-unverified');
    show(recovered);setBriefNotice('Film brief saved.');
-  }catch{if(epoch===lifetime.current){setView(null);setNotice('Brief outcome unverified. Recover the film before editing again.');await refreshSaved(epoch);}}
+  }catch{if(epoch===lifetime.current){setNeedsRecovery(true);setNotice('Brief save could not be confirmed. Recover the film before editing again.');}}
   finally{if(epoch===lifetime.current){running.current=false;setBusy(false)}}
  }
  async function rename(event){
@@ -166,7 +166,7 @@ export default function CanonicalCreatorWorkspace({services}){
    if(epoch!==lifetime.current)return;
    if(recovered?.ok!==true||recovered.view?.projectId!==projectId||recovered.view.writable!==false)throw Error('title-recovery-unverified');
    show(recovered);setTitleNotice('Movie title saved.');
-  }catch{if(epoch===lifetime.current){setView(null);setNotice('Title outcome unverified. Recover the film before editing again.');await refreshSaved(epoch);}}
+  }catch{if(epoch===lifetime.current){setNeedsRecovery(true);setNotice('Title save could not be confirmed. Recover the film before editing again.');}}
   finally{if(epoch===lifetime.current){running.current=false;setBusy(false)}}
  }
  function saveDevelopment(edit){
@@ -244,7 +244,7 @@ export default function CanonicalCreatorWorkspace({services}){
     <button type="button" disabled={busy||needsRecovery||view.writable||briefDraft.length>12000||!saved?.films.some(f=>f.projectId===view.projectId)||briefDraft===(savedBrief||'')} onClick={saveBrief}>Save film brief</button>
     <p role="status">{briefNotice}</p>
     <output aria-label="Saved film brief">{savedBrief||''}</output>
-    <button type="button" disabled={busy||needsRecovery||!savedBrief||Boolean(draft.trim())} onClick={()=>setDraft(savedBrief)}>Use saved brief in conversation</button>
+    <button type="button" disabled={busy||needsRecovery||!savedBrief||Boolean(draft.trim())} onClick={()=>startDevelopmentPrompt(savedBrief)}>Use saved brief in conversation</button>
    </details>
    <StudioFilmDevelopment key={view.projectId} view={view} disabled={busy||needsRecovery||view.writable}
     request={services.studioServices.request} onSave={saveDevelopment}/>
