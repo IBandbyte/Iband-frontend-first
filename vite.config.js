@@ -2,7 +2,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  envDir: mode === "studio-development" ? false : undefined,
   plugins: [react()],
   server: {
     port: 5173
@@ -10,4 +11,4 @@ export default defineConfig({
   preview: {
     port: 4173
   }
-});
+}));
