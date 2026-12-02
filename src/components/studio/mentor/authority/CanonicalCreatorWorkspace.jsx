@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {verifySavedFilmDiscovery,normalizeFilmTitle,normalizeFilmBrief} from './StudioSavedFilmDiscovery.mjs';
 import PromptBuilder from '../../PromptBuilder.jsx';
+import FilmDevelopmentPrompts from './FilmDevelopmentPrompts.jsx';
 
 function containsCreatorTurn(view, message) {
  return Array.isArray(view?.conversationMessages)&&view.conversationMessages.some((entry,index,messages)=>
@@ -24,6 +25,7 @@ function verifiedSettlement(result, projectId, message) {
 export default function CanonicalCreatorWorkspace({services}){
  const [view,setView]=useState(null),[target,setTarget]=useState(''),[drafts,setDrafts]=useState({}),[busy,setBusy]=useState(true),[notice,setNotice]=useState('Recovering server authority');
  const lifetime=useRef(0),running=useRef(false),attempts=useRef(new Map());
+ const conversationInput=useRef(null);
  const [needsRecovery,setNeedsRecovery]=useState(false);
  const draft=view?drafts[view.projectId]||'':'';
  const setDraft=value=>setDrafts(current=>({...current,[view.projectId]:value}));
@@ -144,6 +146,11 @@ export default function CanonicalCreatorWorkspace({services}){
   finally{if(epoch===lifetime.current){running.current=false;setBusy(false)}}
  }
  function edit(){void run(()=>services.applicationSecondFilm.requestEditing({...context(),operationId:uuid()}));}
+ function startDevelopmentPrompt(prompt){
+  if(running.current||needsRecovery||!view||draft.trim())return;
+  setDraft(prompt);
+  conversationInput.current?.focus();
+ }
  async function send(event){
   event.preventDefault();
   if(running.current||needsRecovery||!view||!draft.trim())return;
@@ -203,10 +210,11 @@ export default function CanonicalCreatorWorkspace({services}){
     <button type="button" disabled={busy||needsRecovery||!savedBrief||Boolean(draft.trim())} onClick={()=>setDraft(savedBrief)}>Use saved brief in conversation</button>
    </details>
    <section aria-label="Verified scenes"><h3>Scenes</h3>{view.scenes.length? <ol>{view.scenes.map(scene=><li key={scene.id}>{scene.text}</li>)}</ol>:<p>No saved scenes yet.</p>}<p>Scene editing is not available yet.</p></section>
+   <FilmDevelopmentPrompts disabled={busy||needsRecovery||Boolean(draft.trim())} onChoose={startDevelopmentPrompt}/>
    <div aria-label="Canonical conversation">{(view.conversationMessages||[]).map(m=><p key={m.id}><strong>{m.role}: </strong>{m.text}</p>)}</div>
    {view.sessionHandoff&&<section aria-label="Verified session handoff"><h3>Continue your film</h3><p aria-label="Last creator message">{view.sessionHandoff.value.lastCreatorMessage}</p><p aria-label="Last mentor response">{view.sessionHandoff.value.lastMentorResponse}</p></section>}
    <button type="button" disabled={busy||needsRecovery||view.writable} onClick={edit}>Request editing</button>
-   <form onSubmit={send}><label>Creator message<textarea value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy||needsRecovery}/></label><button disabled={busy||needsRecovery||!draft.trim()}>Send to Movie Mentor</button></form>
+   <form onSubmit={send}><label>Creator message<textarea ref={conversationInput} value={draft} onChange={e=>setDraft(e.target.value)} disabled={busy||needsRecovery}/></label><button disabled={busy||needsRecovery||!draft.trim()}>Send to Movie Mentor</button></form>
   </div>}
  </section>;
 }
