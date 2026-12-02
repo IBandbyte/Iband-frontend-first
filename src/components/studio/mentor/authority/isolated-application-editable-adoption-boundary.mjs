@@ -27,6 +27,7 @@ export function createIsolatedApplicationEditableAdoption({readSelected,readProj
    if(project?.ok!==true||project.projectId!==projectId||project.revision!==readOnlySnapshot.projectRevision||
       !Array.isArray(project.state?.scenes)||
       JSON.stringify(project.state.scenes)!==JSON.stringify(readOnlySnapshot.scenes)||
+      JSON.stringify(project.state.development)!==JSON.stringify(readOnlySnapshot.development)||
       JSON.stringify(project.state.conversationMessages)!==JSON.stringify(readOnlySnapshot.conversationMessages)||
       JSON.stringify(project.state.sessionHandoff)!==JSON.stringify(readOnlySnapshot.sessionHandoff))
     return failed('durable-project-changed');

@@ -1,3 +1,4 @@
+import StudioFilmDevelopment from './StudioFilmDevelopment.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {verifySavedFilmDiscovery,normalizeFilmTitle,normalizeFilmBrief} from './StudioSavedFilmDiscovery.mjs';
 import PromptBuilder from '../../PromptBuilder.jsx';
@@ -80,6 +81,7 @@ export default function CanonicalCreatorWorkspace({services}){
      }else setNotice('Film recovered. Your draft is ready to send.');
     }
    }
+   return true;
   }catch{
    if(epoch===lifetime.current){
     setNeedsRecovery(true);
@@ -145,6 +147,18 @@ export default function CanonicalCreatorWorkspace({services}){
   }catch{if(epoch===lifetime.current){setView(null);setNotice('Title outcome unverified. Recover the film before editing again.');await refreshSaved(epoch);}}
   finally{if(epoch===lifetime.current){running.current=false;setBusy(false)}}
  }
+ function saveDevelopment(edit){
+  if(!view||view.writable||needsRecovery)return;
+  const {projectId,projectRevision}=view;
+  return run(async()=>{
+   setNotice('Saving film development…');
+   const result=await services.studioServices.request('/studio/film-development',{projectId,expectedRevision:projectRevision,edit});
+   if(result?.ok!==true||result.projectId!==projectId||result.revision!==projectRevision+1)return {ok:false};
+   const opened=await services.resumeNativeConversation({projectId});
+   if(opened?.view?.projectId!==projectId||opened.view.writable!==false||opened.view.projectRevision!==result.revision)return {ok:false};
+   return opened;
+  });
+ }
  function edit(){void run(()=>services.applicationSecondFilm.requestEditing({...context(),operationId:uuid()}));}
  function startDevelopmentPrompt(prompt){
   if(running.current||needsRecovery||!view||draft.trim())return;
@@ -209,7 +223,8 @@ export default function CanonicalCreatorWorkspace({services}){
     <output aria-label="Saved film brief">{savedBrief||''}</output>
     <button type="button" disabled={busy||needsRecovery||!savedBrief||Boolean(draft.trim())} onClick={()=>setDraft(savedBrief)}>Use saved brief in conversation</button>
    </details>
-   <section aria-label="Verified scenes"><h3>Scenes</h3>{view.scenes.length? <ol>{view.scenes.map(scene=><li key={scene.id}>{scene.text}</li>)}</ol>:<p>No saved scenes yet.</p>}<p>Scene editing is not available yet.</p></section>
+   <StudioFilmDevelopment key={view.projectId} view={view} disabled={busy||needsRecovery||view.writable}
+    request={services.studioServices.request} onSave={saveDevelopment}/>
    <FilmDevelopmentPrompts disabled={busy||needsRecovery||Boolean(draft.trim())} onChoose={startDevelopmentPrompt}/>
    <div aria-label="Canonical conversation">{(view.conversationMessages||[]).map(m=><p key={m.id}><strong>{m.role}: </strong>{m.text}</p>)}</div>
    {view.sessionHandoff&&<section aria-label="Verified session handoff"><h3>Continue your film</h3><p aria-label="Last creator message">{view.sessionHandoff.value.lastCreatorMessage}</p><p aria-label="Last mentor response">{view.sessionHandoff.value.lastMentorResponse}</p></section>}

@@ -39,6 +39,16 @@ const recovery=createIsolatedApplicationRecoveryAdoption({readSelected:async()=>
 const input={token:'test',selectionVaultId:'vault',projectId:'film-a'};
 assert.deepEqual((await recovery.inspect(input)).snapshot.sessionHandoff,handoff);
 for(const forged of [{...handoff,projectId:'film-b'},{...handoff,revision:1},{...handoff,creatorTurnId:'wrong'},{...handoff,value:{...handoff.value,lastMentorResponse:'forged'}}]){supplied=forged;recovery.invalidate();assert.equal((await recovery.inspect(input)).ok,false);assert.equal(recovery.getSnapshot(),null)}
+const savedDevelopment={script:'EXT. STATION – NIGHT',stage:'Script'};
+const developedRecovery=createIsolatedApplicationRecoveryAdoption({
+ readSelected:async()=>({ok:true,projectId:'vault',activeProjectId:'film-a',revision:3}),
+ readProject:async()=>({ok:true,projectId:'film-a',revision:3,handoffRevision:2,
+  state:{scenes:[{id:'scene-a',text:'Empty platform'}],development:savedDevelopment,conversationMessages:pair,sessionHandoff:handoff}}),
+ onVerifiedReadOnly:()=>{}
+});
+const developedFilm=(await developedRecovery.inspect(input)).snapshot;
+assert.deepEqual(developedFilm.sessionHandoff,handoff);
+assert.deepEqual(developedFilm.development,savedDevelopment);
 console.log('GREEN APPLICATION_STUDIO_VERIFIED_HANDOFF_PROJECTION_AND_FORGERY_DENIAL');
 
 const {verifySavedFilmDiscovery}=await import('../src/components/studio/mentor/authority/StudioSavedFilmDiscovery.mjs');
